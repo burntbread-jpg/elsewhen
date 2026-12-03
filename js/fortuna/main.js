@@ -20,6 +20,7 @@ import { EffectComposer } from '../../vendor/jsm/postprocessing/EffectComposer.j
 import { RenderPass } from '../../vendor/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { createLake } from './lake.js';
+import { portrait, census, contrast } from './portrait.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -109,6 +110,8 @@ const uniforms = {
   uForesee: { value: 1 }, // 아직 자라지 않은 가지가 비쳐 보이는 정도
   uEmber: { value: 0 },
   uGoal: { value: 70 },
+  uFocus: { value: -1 }, // 만나고 있는 나
+  uFocusAmt: { value: 0 },
   uThread: { value: threadTex },
 };
 
@@ -137,7 +140,9 @@ const threadMaterial = new THREE.ShaderMaterial({
     varying float vNow;
     varying float vWarn;
     varying float vVow;
+    varying float vThread;
     void main() {
+      vThread = aThread;
       vec4 info = row(aThread, 0.1667);
       vec4 fate = row(aThread, 0.5);
       vec4 answers = row(aThread, 0.8333);
@@ -187,6 +192,9 @@ const threadMaterial = new THREE.ShaderMaterial({
     varying float vNow;
     varying float vWarn;
     varying float vVow;
+    varying float vThread;
+    uniform float uFocus;
+    uniform float uFocusAmt;
     void main() {
       // 끝난 삶의 그 뒤는 없다.
       if (vBeyond > 0.0) {
@@ -217,6 +225,12 @@ const threadMaterial = new THREE.ShaderMaterial({
       col += tip * mix(vec3(1.0, 0.78, 0.30), vec3(1.0, 0.16, 0.06), vWarn) * (1.0 + 0.8 * vWarn * sin(uTime * (5.0 + 24.0 * vWarn) + vAng));
       float e = exp(-pow((vAge - vEnd) / 1.4, 2.0));
       col += uEmber * vDiff * e * vec3(1.0, 0.42, 0.08) * (1.5 + 0.4 * sin(uTime * 7.0 + vAng));
+      // 한 나를 만나는 동안: 그 가지만 등불처럼 밝고, 나머지 아흔아홉은 물러난다.
+      if (uFocus > -0.5) {
+        float me = 1.0 - step(0.5, abs(vThread - uFocus));
+        vec3 lit = col * 1.25 + vec3(0.55, 0.36, 0.12) * (0.7 + 0.3 * sin(uTime * 2.0 - vAge * 0.4));
+        col = mix(col, me > 0.5 ? lit : col * 0.16, uFocusAmt);
+      }
       gl_FragColor = vec4(col, 1.0);
     }
   `,
@@ -443,6 +457,11 @@ const G = {
   lastVow: -99,
   vowShown: '',
   best: 0,
+  focus: -1, // 만나고 있는 나
+  focusPt: null,
+  chosen: -1, // 끝에 골라 사는 나
+  census: null,
+  forkLabels: [],
 };
 
 const rOf = (age) => R0 + (age - G.A0) * G.DR;
@@ -537,6 +556,12 @@ function setup() {
   G.lastVow = -99;
   G.vowShown = '';
   $('vows').innerHTML = '';
+  G.chosen = -1;
+  G.focus = -1;
+  G.census = null;
+  uniforms.uFocus.value = -1;
+  uniforms.uFocusAmt.value = 0;
+  closeMeet();
   threadData.fill(0);
   for (let i = 0; i < N; i++) threadData[T2(i)] = threadData[T2(i) + 1] = threadData[T2(i) + 2] = 0.5;
   uniforms.uAsk.value.set(1000, 1000, 1000);
@@ -1027,7 +1052,7 @@ function closeBook() {
         .join('<br>')
     : '';
   $('bookWager').hidden = true;
-  $('bookGo').textContent = '나무를 본다';
+  $('bookGo').textContent = '살 나를 고르러 간다';
   $('bookGo').disabled = false;
   $('bookGo').onclick = () => $('book').classList.remove('show');
   $('bookAgain').hidden = false;
@@ -1061,7 +1086,7 @@ function inscribe(i) {
   const li = document.createElement('li');
   const mark = (G.graces[i].length ? ' · 붙잡았던 가지' : '') + (G.vows.some((v) => v.i === i) ? ' · 서원' : '');
   li.innerHTML = `<b>${G.lives[i].death.year}</b>${G.lives[i].death.age}세 · ${CAUSE_LABEL[G.lives[i].death.cause]}${mark}`;
-  li.onclick = () => pluckThread(i, 0.5);
+  li.onclick = () => (G.focus === i ? unmeet() : meet(i));
   const list = $('ledgerList');
   list.prepend(li);
   while (list.children.length > 40) list.lastChild.remove();
@@ -1150,6 +1175,97 @@ function updateVows() {
   const total = G.world.events.grace.count;
   $('grace').innerHTML = '은총' + Array.from({ length: total }, (_, k) => `<i class="${k < G.graceLeft ? 'on' : ''}"></i>`).join('');
 }
+
+// ---------- 한 나를 만난다 ----------
+// 연대기를 읽지 않는다. 다른 아흔아홉과 어디서 갈라졌는지, 무엇이 그 나에게만 있었는지만 본다.
+
+function meet(i) {
+  if (i < 0 || i >= N || G.chosen >= 0) return;
+  G.focus = i;
+  G.everMet = true;
+  uniforms.uFocus.value = i;
+  if (!G.census || G.censusFor !== G.lay) {
+    G.census = census(G.lives, G.A0);
+    G.censusFor = G.lay;
+  }
+  const p = portrait(i, G.lives, G.lay, G.A0, G.defs, G.census);
+  $('meetNo').textContent = `№${i + 1}`;
+  $('meetOnly').textContent = p.only;
+  $('meetForks').innerHTML = p.forks.map((f) => `<li><b>${f.age}</b>${escapeHtml(f.text)}<i>${f.from}명 가운데 ${f.to}명이 이 길로</i></li>`).join('');
+  $('meetForks').hidden = !p.forks.length;
+  let cmp = '';
+  if (G.state === 'ask' && G.meets[i] && G.alt[i]) {
+    const c = contrast(G.lives[i], G.alt[i], G.A0);
+    cmp = `다른 답을 골랐다면 · ${c.there}${c.thereOnly ? ` · ${c.thereOnly}` : ''}`;
+  }
+  $('meetCmp').textContent = cmp;
+  $('meetCmp').hidden = !cmp;
+  $('meetEnd').textContent = p.end;
+  $('meetCoda').hidden = true;
+  $('meetAgain').hidden = true;
+  $('meetLive').hidden = G.state !== 'end';
+  $('meetKicker').textContent = G.state === 'end' ? '백 명 가운데 한 나' : '다른 나';
+  // 갈림목은 가지 위에 직접 적는다.
+  const box = $('forkLabels');
+  box.innerHTML = '';
+  G.forkLabels = p.forks.map((f) => {
+    const el = document.createElement('span');
+    el.textContent = `${f.age} · ${f.text}`;
+    box.appendChild(el);
+    const q = pointAt(i, f.age);
+    return { el, at: new THREE.Vector3(q.x, q.y, q.z) };
+  });
+  const top = G.state === 'end' ? END : G.age;
+  const q = pointAt(i, G.A0 + (Math.min(deathOf(i) + 0.5, top) - G.A0) * 0.62);
+  G.focusPt = new THREE.Vector3(q.x, q.y, q.z).applyMatrix4(treeG.matrixWorld);
+  $('meet').classList.add('show');
+  document.body.classList.add('meeting');
+  clearTimeout(G.autoNext);
+  pluckThread(i, 0.6);
+  sound.play('harp_c4', { gain: 0.32, rate: 0.75, duration: 3 });
+}
+
+function closeMeet() {
+  $('meet').classList.remove('show');
+  document.body.classList.remove('meeting');
+  $('forkLabels').innerHTML = '';
+  G.forkLabels = [];
+}
+
+function unmeet() {
+  if (G.focus < 0 || G.chosen >= 0) return;
+  G.focus = -1;
+  closeMeet();
+  if (G.state === 'ask' && G.answered) G.autoNext = setTimeout(() => G.state === 'ask' && G.answered && G.focus < 0 && commit(), 6000);
+}
+
+/** 끝에서 한 나를 고른다. 나머지 아흔아홉은 물러나고, 그 나의 이야기만 남는다. */
+function live(i) {
+  G.chosen = i;
+  $('meetKicker').textContent = '포르투나가 고른 나';
+  $('meetLive').hidden = true;
+  const followed = [];
+  G.questions.forEach((q) => {
+    const a = answerOf(G.lives[i], q);
+    if (a < 0) return;
+    const said = G.answers.find((x) => x.prompt === q.def.prompt);
+    followed.push(`<li><b>${q.askAge}</b>${escapeHtml(q.def.options[a].label)}${said && said.text ? `<em>“${escapeHtml(said.text)}”</em>` : ''}</li>`);
+  });
+  const held = G.graces[i].length ? '<p>네가 한 번 붙잡았던 가지다.</p>' : '';
+  $('meetCoda').innerHTML =
+    (followed.length ? `<p>이 나는 네 답을 따라 살았다.</p><ol>${followed.join('')}</ol>` : '<p>이 나는 네 질문을 한 번도 만나지 않았다.</p>') +
+    held +
+    `<p class="last">나머지 아흔아홉은 여기 적히지 않는다.</p>`;
+  $('meetCoda').hidden = false;
+  $('meetAgain').hidden = false;
+  ['ledger', 'count', 'grace', 'vows', 'alive'].forEach((id) => $(id).classList.remove('show'));
+  sound.play('gayageum_a2', { gain: 0.5, rate: 0.75, duration: 6 });
+}
+
+$('meetClose').addEventListener('click', () => (G.chosen >= 0 ? null : unmeet()));
+$('meetLive').addEventListener('click', () => G.focus >= 0 && live(G.focus));
+$('meetAgain').addEventListener('click', () => $('bookAgain').click());
+window.addEventListener('keydown', (e) => e.key === 'Escape' && unmeet());
 
 // ---------- 진행 ----------
 
@@ -1286,7 +1402,22 @@ function applyShare(share, reading, text) {
   $('answerForm').hidden = true;
   $('choiceButtons').hidden = true;
   $('ask').classList.remove('asking');
-  $('reading').textContent = reading ? `“${reading}”` : '';
+  // 이 답으로 가장 크게 달라진 나 하나를 보여 준다. 누르면 그 나를 만난다.
+  let far = -1;
+  let gap = 0;
+  for (let i = 0; i < N; i++) {
+    if (!G.meets[i] || !G.alt[i]) continue;
+    const g = Math.abs(G.alt[i].death.age - deathOf(i));
+    if (g > gap) {
+      gap = g;
+      far = i;
+    }
+  }
+  $('reading').innerHTML = far >= 0
+    ? `<button type="button" data-i="${far}">№${far + 1} · 이 답으로 ${deathOf(far)}세까지, 다른 답이었다면 ${G.alt[far].death.age}세 <u>만나 본다</u></button>`
+    : '';
+  const rb = $('reading').querySelector('button');
+  if (rb) rb.onclick = (e) => (e.stopPropagation(), meet(far));
   sound.play('harp_c5', { gain: 0.45, rate: 0.84, duration: 3 });
   clearTimeout(G.autoNext);
   G.autoNext = setTimeout(() => G.state === 'ask' && G.answered && commit(), 6000);
@@ -1350,6 +1481,7 @@ function frame(now) {
     case 'grow': {
       // 나무는 저절로 자란다. 누르고 있으면 빨라지고, 붙잡을 만한 가지가 달아오르면 느려진다.
       let want = G.holding ? 6.5 : 2.4;
+      if (G.focus >= 0) want = 0; // 한 나를 만나는 동안 나무는 기다린다
       // 붙잡을 만한 가지가 처음 달아오를 때만 잠깐 느려진다.
       if (!G.holding && G.graceLeft > 0) {
         for (let i = 0; i < N; i++) {
@@ -1359,7 +1491,7 @@ function frame(now) {
             if (now > G.slowUntil + 5000) G.slowUntil = now + 1400; // 한 번 느려진 뒤 5초는 쉬어 간다
           }
         }
-        if (now < G.slowUntil) want = 0.5;
+        if (now < G.slowUntil && G.focus < 0) want = 0.5;
       }
       G.speed += (want - G.speed) * Math.min(1, dt * 3);
       G.age += dt * G.speed;
@@ -1454,11 +1586,24 @@ function frame(now) {
   G.dist += (fit * (G.state === 'form' && wide ? 1.25 : 1) - G.dist) * Math.min(1, dt * 2);
   const shift = G.state === 'form' && wide ? -G.dist * tan * camera.aspect * 0.3 : 0;
   G.shift = (G.shift || 0) + (shift - (G.shift || 0)) * Math.min(1, dt * 2.5);
-  const az = 0.2 * Math.sin(now / 1000 * 0.045) + (G.state === 'end' ? 0.12 * Math.sin(now / 1000 * 0.11) : 0);
+  // 한 나를 만나면 카메라가 그 가지 쪽으로 돌아 다가간다.
+  const fa = (uniforms.uFocusAmt.value += ((G.focus >= 0 ? 1 : 0) - uniforms.uFocusAmt.value) * Math.min(1, dt * 1.6));
+  if (G.focus < 0 && fa < 0.01) uniforms.uFocus.value = -1;
+  let az = 0.2 * Math.sin(now / 1000 * 0.045) + (G.state === 'end' && G.chosen < 0 ? 0.12 * Math.sin(now / 1000 * 0.11) : 0);
+  const fp = G.focusPt;
+  if (fp && fa > 0.001) {
+    let d = Math.atan2(fp.x, fp.z) - az;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    az += Math.max(-1.1, Math.min(1.1, d)) * 0.8 * fa;
+  }
   const rx = Math.cos(az);
   const rz = -Math.sin(az);
-  camera.position.set(Math.sin(az) * G.dist + rx * G.shift, cy - 0.9, Math.cos(az) * G.dist + rz * G.shift);
-  camera.lookAt(rx * G.shift, cy, rz * G.shift);
+  const dist = G.dist * (1 - 0.12 * fa);
+  const lx = rx * G.shift;
+  const lz = rz * G.shift;
+  const k = fp ? 0.4 * fa : 0;
+  camera.position.set(Math.sin(az) * dist + lx, cy - 0.9 + (fp ? (fp.y - cy) * 0.15 * fa : 0), Math.cos(az) * dist + lz);
+  camera.lookAt(lx + ((fp ? fp.x : 0) - lx) * k, cy + ((fp ? fp.y : cy) - cy) * k, lz + ((fp ? fp.z : 0) - lz) * k);
   camera.updateMatrixWorld();
   emberUniforms.uPx.value = renderer.domElement.height / (2 * tan);
   treeG.updateMatrixWorld();
@@ -1477,17 +1622,26 @@ function frame(now) {
       lb.el.style.left = `${(V.x * 0.5 + 0.5) * window.innerWidth}px`;
       lb.el.style.top = `${(-V.y * 0.5 + 0.5) * window.innerHeight}px`;
     }
-    lb.el.style.opacity = on ? (lb.fromAge === 0 ? 1 : G.age - lb.fromAge < 14 ? 0.95 : 0.4) : 0;
+    lb.el.style.opacity = on ? (lb.fromAge === 0 ? 1 : G.age - lb.fromAge < 14 ? 0.95 : 0.4) * (1 - 0.85 * fa) : 0;
+  }
+  for (const lb of G.forkLabels) {
+    V.copy(lb.at).applyMatrix4(treeG.matrixWorld).project(camera);
+    lb.el.style.left = `${(V.x * 0.5 + 0.5) * window.innerWidth}px`;
+    lb.el.style.top = `${(-V.y * 0.5 + 0.5) * window.innerHeight}px`;
+    lb.el.style.opacity = bookOpen ? 0 : fa;
   }
 
   const el = $('alive');
-  el.classList.toggle('show', playing && !bookOpen);
+  el.classList.toggle('show', playing && !bookOpen && G.focus < 0);
   if (playing) el.textContent = `${Math.min(Math.floor(G.age), 100)}세 · 살아 있는 나 ${aliveCount()}`;
   if (playing) {
     const w = rewritten();
     $('count').innerHTML = `늦춘 줄<b>${w.later}</b>${w.earlier ? `앞당긴 줄 ${w.earlier} · ` : ''}내기 ${G.target}`;
   }
-  if (G.state === 'grow' && G.graceLeft > 0 && !G.holding && threadData.some((x, n) => n >= N * 4 && n < N * 8 && n % 4 === 2 && x > 0.01)) hint('끝이 달아오른 가지를 누르면 붙잡는다 · 잔잔히 떠는 가지일수록 버틴다 · 세 번뿐이다');
+  if (G.focus >= 0) hint(G.chosen >= 0 ? '' : G.state === 'end' ? '다른 가지를 누르면 다른 나 · Esc 로 물러난다' : '빈 곳을 누르거나 Esc 로 돌아간다');
+  else if (G.state === 'end') hint('가지 하나를 누르면 그 나를 만난다 · 끝에 한 나를 골라 산다');
+  else if (G.state === 'grow' && !G.everMet && G.age - G.A0 > 4 && aliveCount() < N) hint('끝난 가지나 명부의 줄을 누르면 그 나를 만난다');
+  else if (G.state === 'grow' && G.graceLeft > 0 && !G.holding && threadData.some((x, n) => n >= N * 4 && n < N * 8 && n % 4 === 2 && x > 0.01)) hint('끝이 달아오른 가지를 누르면 붙잡는다 · 잔잔히 떠는 가지일수록 버틴다 · 세 번뿐이다');
   else if (asking && G.answered) hint('불씨는 그 삶이 끝날 자리다 · 눌러서 계속');
   else if (G.state === 'grow' && G.age - G.A0 < 4) hint('나무가 자란다 · 누르고 있으면 빨라진다');
   else hint('');
@@ -1550,7 +1704,8 @@ canvas.addEventListener('pointerdown', (e) => {
     G.holding = true;
     G.everHeld = true;
   } else if (G.state === 'ask' && G.answered) {
-    commit();
+    if (G.focus >= 0) unmeet();
+    else commit();
   }
 });
 
@@ -1572,24 +1727,22 @@ function release(e) {
   G.holding = false;
   clearTimeout(hold.timer);
   // 짧게 누르면 붙잡는다. 달아오른 가지가 가까이 있으면 그 가지를 먼저 잡는다.
-  if (G.state === 'grow' && drag.moved < 8 && performance.now() - drag.t0 < 300 && G.graceLeft > 0) {
-    let i = threadAt(e, (j) => aliveAt(j, G.age) && threadData[T1(j) + 2] > 0.01);
-    if (i < 0) i = threadAt(e, (j) => aliveAt(j, G.age));
-    if (i >= 0) grant(i);
+  // 짧게 누르면: 만나는 중이면 돌아오고, 끝난 가지면 그 나를 만나고, 살아 있는 가지면 붙잡는다.
+  if (G.state === 'grow' && drag.moved < 8 && performance.now() - drag.t0 < 300) {
+    const warm = G.graceLeft > 0 ? threadAt(e, (j) => aliveAt(j, G.age) && threadData[T1(j) + 2] > 0.01) : -1;
+    const near = threadAt(e);
+    if (G.focus >= 0) {
+      if (near >= 0 && near !== G.focus && !aliveAt(near, G.age)) meet(near);
+      else unmeet();
+    } else if (warm >= 0) grant(warm);
+    else if (near >= 0 && !aliveAt(near, G.age)) meet(near);
+    else if (near >= 0 && G.graceLeft > 0) grant(near);
   }
   if (G.state === 'ask') regrow();
-  if (G.state === 'end' && drag.moved < 8) {
+  if (G.state === 'end' && drag.moved < 8 && G.chosen < 0) {
     const i = threadAt(e);
-    if (i >= 0) {
-      pluckThread(i, 0.5);
-      const tag = $('tag');
-      tag.textContent = `№${i + 1} · ${lineOf(G.lives[i])}`;
-      tag.style.left = `${Math.min(Math.max(e.clientX, 120), window.innerWidth - 120)}px`;
-      tag.style.top = `${e.clientY}px`;
-      tag.classList.add('show');
-      clearTimeout(tag.timer);
-      tag.timer = setTimeout(() => tag.classList.remove('show'), 2600);
-    }
+    if (i >= 0 && i !== G.focus) meet(i);
+    else unmeet();
   }
 }
 canvas.addEventListener('pointerup', release);
@@ -1604,7 +1757,8 @@ window.addEventListener('keydown', (e) => {
     G.everHeld = true;
   } else if (G.state === 'ask' && G.answered) {
     e.preventDefault();
-    commit();
+    if (G.focus >= 0) unmeet();
+    else commit();
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -1623,7 +1777,7 @@ window.addEventListener('resize', resize);
 resize();
 
 // 확인용
-window.__fortuna = { G, profile, setup, commit, setAnswer, regrow, closeBook, grant, applyShare, uniforms, sound, frame, lake, camera, scene, bloom, composer, renderer };
+window.__fortuna = { G, profile, setup, commit, meet, unmeet, live, setAnswer, regrow, closeBook, grant, applyShare, uniforms, sound, frame, lake, camera, scene, bloom, composer, renderer };
 
 loadGame('.')
   .then(({ world, defs }) => {

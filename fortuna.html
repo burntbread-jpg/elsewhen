@@ -121,6 +121,35 @@
   #again { pointer-events: auto; margin-top: 14px; padding: 8px 20px; font: inherit; font-size: 13px; letter-spacing: 0.2em; color: var(--soft); background: transparent; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; }
   #tag { position: absolute; transform: translate(-50%, -150%); font-size: 13px; padding: 4px 10px; background: rgba(13,12,10,0.85); border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @media (max-width: 640px) { #ledger { width: 118px; right: 10px; } #ledger li { font-size: 12px; } }
+
+  /* 한 나 */
+  #reading button { pointer-events: auto; font: inherit; font-style: italic; color: var(--amber); background: rgba(13,12,10,0.55); border: 1px solid rgba(226,160,74,0.25); border-radius: 999px; padding: 6px 16px; cursor: pointer; }
+  #reading button u { text-decoration: none; margin-left: 8px; font-style: normal; font-size: 13px; letter-spacing: 0.12em; color: var(--ink); }
+  #meet { position: fixed; left: 22px; bottom: 22px; width: min(380px, calc(100vw - 44px)); max-height: calc(100vh - 44px); overflow-y: auto; padding: 20px 22px 18px;
+    background: rgba(13,12,10,0.84); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 20px 60px rgba(0,0,0,0.55); pointer-events: none;
+    transform: translateY(12px); transition: opacity 0.9s, transform 0.9s; scrollbar-width: thin; scrollbar-color: #3a352c transparent; }
+  #meet.show { pointer-events: auto; transform: none; }
+  body.meeting #reading, body.meeting #optA, body.meeting #optB { opacity: 0 !important; pointer-events: none; }
+  body.meeting #reading button { pointer-events: none; }
+  #meet .kicker { margin: 0; font-size: 11px; color: var(--amber); letter-spacing: 0.28em; }
+  #meetNo { margin: 4px 0 10px; font-size: 22px; font-weight: 500; letter-spacing: 0.1em; font-variant-numeric: tabular-nums; }
+  #meetOnly { margin: 0 0 14px; font-size: 18px; line-height: 1.6; }
+  #meetForks, #meetCoda ol { list-style: none; margin: 0 0 12px; padding: 10px 0 0; border-top: 1px solid var(--line); }
+  #meetForks li, #meetCoda li { font-size: 13px; line-height: 1.9; color: var(--soft); }
+  #meetForks li b, #meetCoda li b { display: inline-block; width: 30px; color: var(--amber); font-weight: 500; font-variant-numeric: tabular-nums; }
+  #meetForks li i { font-style: normal; color: var(--dim); font-size: 11px; margin-left: 8px; }
+  #meetCoda li em { display: block; margin-left: 30px; color: var(--ink); font-size: 13px; }
+  #meetCmp { margin: 0 0 10px; font-size: 13px; color: #8db7dc; }
+  #meetEnd { margin: 0; font-size: 13px; color: var(--soft); font-variant-numeric: tabular-nums; }
+  #meetCoda p { margin: 14px 0 6px; font-size: 14px; line-height: 1.7; }
+  #meetCoda p.last { color: var(--soft); font-style: italic; }
+  #meetClose { position: absolute; right: 10px; top: 8px; width: 30px; height: 30px; font: inherit; font-size: 18px; color: var(--dim); background: none; border: 0; cursor: pointer; }
+  #meetLive, #meetAgain { margin-top: 16px; width: 100%; padding: 11px; font: inherit; font-size: 15px; letter-spacing: 0.2em; color: #1b1509; background: var(--amber); border: 0; border-radius: 8px; cursor: pointer; }
+  #meetAgain { background: transparent; color: var(--soft); border: 1px solid var(--line); }
+  #forkLabels span { position: absolute; transform: translate(10px, -50%); font-size: 12px; color: #f1d7a8; white-space: nowrap; pointer-events: none;
+    text-shadow: 0 0 10px var(--bg), 0 0 4px var(--bg), 0 0 2px var(--bg); }
+  #forkLabels span::before { content: ''; position: absolute; left: -10px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  @media (max-width: 640px) { #meet { left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 52vh; } #meetOnly { font-size: 16px; } }
 </style>
 </head>
 <body>
@@ -146,6 +175,20 @@
   <ol id="vows" class="fade"></ol>
   <div id="labels"></div>
   <div id="tag" class="fade"></div>
+  <div id="forkLabels"></div>
+</div>
+
+<div id="meet" class="fade" role="dialog" aria-label="다른 나">
+  <button id="meetClose" type="button" aria-label="닫기">×</button>
+  <p class="kicker" id="meetKicker">다른 나</p>
+  <p id="meetNo"></p>
+  <p id="meetOnly"></p>
+  <ol id="meetForks"></ol>
+  <p id="meetCmp" hidden></p>
+  <p id="meetEnd"></p>
+  <div id="meetCoda" hidden></div>
+  <button id="meetLive" type="button" hidden>이 나로 산다</button>
+  <button id="meetAgain" type="button" hidden>처음으로</button>
 </div>
 
 <div id="book" class="fade">

@@ -134,5 +134,5 @@ export function layout(lives, defs, A0, END, fan, asked = new Set()) {
   smooth(offZ);
   for (let p = 0; p < 3; p++) smooth(lsz);
 
-  return { ang, offT, offZ, size, lsz, splits, K };
+  return { ang, offT, offZ, size, lsz, splits, K, hist: H };
 }
