@@ -149,6 +149,16 @@
   #forkLabels span { position: absolute; transform: translate(10px, -50%); font-size: 12px; color: #f1d7a8; white-space: nowrap; pointer-events: none;
     text-shadow: 0 0 10px var(--bg), 0 0 4px var(--bg), 0 0 2px var(--bg); }
   #forkLabels span::before { content: ''; position: absolute; left: -10px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  @media (max-width: 640px) {
+    body:has(#ask.show) #count, body:has(#ask.show) #grace, body:has(#ask.show) #vows, body:has(#ask.show) #ledger { opacity: 0 !important; }
+    #qprompt { top: 9vh; font-size: 17px; }
+    #ask em { top: 5vh; }
+    #ask #optA { top: 18vh; } #ask #optB { top: 21.5vh; }
+    #ask span { font-size: 13px; }
+    #choiceButtons { width: 92vw; }
+    #choiceButtons button { flex: 1; padding: 10px 8px; font-size: 14px; }
+    #reading { bottom: calc(10vh + 120px); font-size: 13px; }
+  }
   @media (max-width: 640px) { #meet { left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 52vh; } #meetOnly { font-size: 16px; } }
 </style>
 </head>
