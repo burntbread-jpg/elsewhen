@@ -160,6 +160,30 @@
     #reading { bottom: calc(10vh + 120px); font-size: 13px; }
   }
   @media (max-width: 640px) { #meet { left: 10px; right: 10px; bottom: 10px; width: auto; max-height: 52vh; } #meetOnly { font-size: 16px; } }
+
+  /* 운을 나누는 자리 */
+  #ledger, #grace, #vows { display: none !important; }
+  #offer { position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 14px); width: min(520px, calc(100vw - 24px)); padding: 16px 18px 14px;
+    background: rgba(13,12,10,0.88); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,0.6); pointer-events: none; transition: opacity 0.5s, transform 0.5s; }
+  #offer.show { pointer-events: auto; transform: translate(-50%, 0); }
+  #offer .kicker { margin: 0 0 8px; font-size: 12px; color: #f0b25a; letter-spacing: 0.2em; }
+  #offer .who { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
+  #offer .who b { grid-row: span 2; font-size: 20px; font-weight: 500; color: #ffd08a; font-variant-numeric: tabular-nums; }
+  #offerRecent { font-size: 17px; }
+  #offerState { font-style: normal; font-size: 13px; color: var(--soft); }
+  #offer .q { margin: 12px 0 8px; font-size: 12px; color: var(--dim); letter-spacing: 0.2em; }
+  #donors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #donors button { text-align: left; padding: 10px 12px; font: inherit; color: var(--ink); background: rgba(141,183,220,0.07); border: 1px solid rgba(141,183,220,0.35); border-radius: 8px; cursor: pointer; min-height: 44px; }
+  #donors button:hover, #donors button:focus-visible { border-color: #8db7dc; background: rgba(141,183,220,0.14); outline: none; }
+  #donors b { display: block; font-weight: 500; color: #a9cdf0; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #donors span { display: block; font-size: 13px; line-height: 1.45; margin-top: 2px; }
+  #donors i { display: block; font-style: normal; font-size: 12px; color: var(--soft); margin-top: 4px; letter-spacing: 0.12em; }
+  #letGo { margin-top: 8px; width: 100%; min-height: 44px; font: inherit; font-size: 14px; letter-spacing: 0.2em; color: var(--soft); background: transparent; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+  #toast { position: absolute; left: 0; right: 0; top: 12vh; text-align: center; font-size: 15px; color: #a9cdf0; letter-spacing: 0.06em; text-shadow: 0 0 14px var(--bg), 0 0 4px var(--bg); }
+  #toast.gold { color: #ffd08a; }
+  #count .was { font-size: 12px; color: var(--dim); }
+  #count small { font-size: 12px; color: var(--soft); letter-spacing: 0.04em; }
+  @media (max-width: 640px) { #offer { bottom: 10px; padding: 14px 14px 12px; } #offerRecent { font-size: 15px; } #donors span { font-size: 12px; } }
 </style>
 </head>
 <body>
@@ -185,7 +209,16 @@
   <ol id="vows" class="fade"></ol>
   <div id="labels"></div>
   <div id="tag" class="fade"></div>
+  <div id="toast" class="fade"></div>
   <div id="forkLabels"></div>
+</div>
+
+<div id="offer" class="fade" role="dialog" aria-label="끊어지려는 나">
+  <p class="kicker" id="offerAge"></p>
+  <div class="who danger"><b id="offerNo"></b><span id="offerRecent"></span><i id="offerState"></i></div>
+  <p class="q">누구의 운을 빌릴까</p>
+  <div id="donors"></div>
+  <button id="letGo" type="button">놓아준다</button>
 </div>
 
 <div id="meet" class="fade" role="dialog" aria-label="다른 나">
@@ -216,28 +249,16 @@
 
 <form id="form" onsubmit="return false">
   <h1>ELSE<span>WHEN</span></h1>
-  <p class="lead">통계는 지금의 당신에게서 뻗어 나갈 100개의 삶과 그 끝을 이미 적어 두었습니다. 당신은 그 명부를 고쳐 쓰는 포르투나입니다.</p>
+  <p class="lead">오늘의 너에게서 백 개의 삶이 뻗어 나간다. 운의 양은 정해져 있다. 한 나를 붙잡으려면 다른 나의 운을 빌려야 한다.</p>
 
-  <div class="field"><label><i class="grade stat"></i>태어난 해</label><input id="year" type="number" min="1936" max="2008" value="1986" inputmode="numeric"></div>
-  <div class="field"><label><i class="grade stat"></i>성별</label><div class="seg" data-key="sex"><button data-v="F">여성</button><button data-v="M">남성</button></div></div>
-  <div class="field"><label><i class="grade"></i>형편</label><div class="seg" data-key="wealth"><button data-v="1">어렵다</button><button data-v="2">빠듯</button><button data-v="3">보통</button><button data-v="4">여유</button><button data-v="5">넉넉</button></div></div>
-  <div class="field"><label><i class="grade"></i>학력</label><div class="seg" data-key="edu"><button data-v="2">고졸 미만</button><button data-v="3">고졸</button><button data-v="4">대졸</button></div></div>
-  <div class="field"><label><i class="grade"></i>하는 일</label><div class="seg" data-key="job"><button data-v="office">사무</button><button data-v="professional">전문</button><button data-v="service">서비스</button><button data-v="labor">현장</button><button data-v="business">자영</button><button data-v="home">살림</button></div></div>
-  <div class="field"><label><i class="grade"></i>함께 사는 사람</label><div class="seg" data-key="partner"><button data-v="1">배우자가 있다</button><button data-v="0">없다</button></div></div>
-  <div class="field"><label><i class="grade"></i>아이</label><div class="seg" data-key="children"><button data-v="0">없다</button><button data-v="1">하나</button><button data-v="2">둘</button><button data-v="3">셋 이상</button></div></div>
-  <div class="field"><label><i class="grade"></i>담배</label><div class="seg" data-key="smoking"><button data-v="0">피우지 않는다</button><button data-v="1">피운다</button></div></div>
-  <div class="field"><label><i class="grade"></i>술</label><div class="seg" data-key="drinking"><button data-v="0">가끔</button><button data-v="1">자주, 많이</button></div></div>
-  <div class="field"><label><i class="grade"></i>운동</label><div class="seg" data-key="exercise"><button data-v="1">꾸준히</button><button data-v="0">거의 안 한다</button></div></div>
-  <div class="field"><label><i class="grade research"></i>성격: 맡은 일을 미루지 않고 끝낸다</label><div class="seg" data-key="conscientiousness"><button data-v="high">그렇다</button><button data-v="mid">보통</button><button data-v="low">아니다</button></div></div>
+  <div class="field"><label>태어난 해</label><input id="year" type="number" min="1936" max="2008" value="1986" inputmode="numeric"></div>
+  <div class="field"><label>성별</label><div class="seg" data-key="sex"><button data-v="F">여성</button><button data-v="M">남성</button></div></div>
+  <div class="field"><label>함께 사는 사람</label><div class="seg" data-key="partner"><button data-v="1">있다</button><button data-v="0">없다</button></div></div>
+  <div class="field"><label>아이</label><div class="seg" data-key="children"><button data-v="0">없다</button><button data-v="1">하나</button><button data-v="2">둘</button><button data-v="3">셋 이상</button></div></div>
 
   <p id="react"></p>
-  <button id="begin" type="button">명부를 편다</button>
-  <p class="legend">
-    <i class="grade stat"></i>실제 통계 (UN 인구전망, 미국)<br>
-    <i class="grade research"></i>연구로 뒷받침 (관찰 연구의 위험비)<br>
-    <i class="grade"></i>출처를 확인하지 않은 가정값<br>
-    이것은 예언이 아니라 통계가 그리는 100가지 가능성입니다. 올해 이후의 수치는 모두 전망입니다. 입력한 내용과 적은 글은 이 기기 밖으로 나가지 않습니다. 프로토타입은 미국 통계로만 돕니다.
-  </p>
+  <button id="begin" type="button">나무를 기른다</button>
+  <p class="legend">죽음의 확률은 UN 인구전망(미국)의 실제 통계다. 운을 빌리고 나누는 규칙은 게임을 위해 정한 것이다. 입력한 내용은 이 기기 밖으로 나가지 않는다.</p>
 </form>
 
 <script type="module" src="js/fortuna/main.js"></script>

@@ -131,3 +131,47 @@ export function contrast(a, b, A0) {
   const end = (l) => `${l.death.age}세 · ${CAUSE_LABEL[l.death.cause]}`;
   return { here: end(a), there: end(b), thereOnly: tb.length ? tb[0].text : null };
 }
+
+const NUM = ['', '하나', '둘', '셋', '넷', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
+const RECENT = {
+  child: '아이가 태어났다',
+  grandchild: '손주가 태어났다',
+  marry: '결혼했다',
+  divorce: '헤어졌다',
+  widowed: '배우자를 먼저 보냈다',
+  illness: '병을 얻었다',
+  accident: '크게 다쳤다',
+  unemployed: '일을 잃었다',
+  retire: '일을 내려놓았다',
+  business_ok: '제 가게를 열었다',
+  business_hard: '제 가게를 열었다',
+  child_died: '아이를 먼저 보냈다',
+  migrate: '먼 나라로 떠났다',
+};
+
+/**
+ * 그 나이에 그 나는 어떻게 살고 있는가. 두 줄: 최근의 일(없으면 null), 지금의 형편.
+ * profile 은 오늘의 나(아이 수, 배우자)다. 오늘 이후의 일만 기록에서 더한다.
+ */
+export function nowLine(life, age, A0, profile) {
+  let kids = profile.children || 0;
+  let partner = !!profile.partner;
+  let grand = 0;
+  let recent = null;
+  for (const e of life.log) {
+    if (e.age <= A0 || e.age > age) continue;
+    for (const ev of e.events) {
+      if (ev.t === 'child') kids++;
+      if (ev.t === 'child_died') kids = Math.max(0, kids - 1);
+      if (ev.t === 'grandchild') grand++;
+      if (ev.t === 'marry') partner = true;
+      if (ev.t === 'divorce' || ev.t === 'widowed') partner = false;
+      if (RECENT[ev.t] && age - e.age <= 4) recent = { ago: Math.floor(age) - e.age, text: RECENT[ev.t] };
+    }
+  }
+  const parts = [partner ? '배우자와 산다' : '혼자 산다'];
+  if (grand) parts.push(`손주 ${NUM[grand] || grand}`);
+  else if (kids) parts.push(`아이 ${NUM[kids] || kids}`);
+  const when = recent ? (recent.ago <= 0 ? '올해 ' : `${recent.ago}년 전 `) : '';
+  return { recent: recent ? when + recent.text : null, state: parts.join(' · '), stake: kids + grand + (partner ? 1 : 0) };
+}

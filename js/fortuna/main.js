@@ -20,7 +20,7 @@ import { EffectComposer } from '../../vendor/jsm/postprocessing/EffectComposer.j
 import { RenderPass } from '../../vendor/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from '../../vendor/jsm/postprocessing/UnrealBloomPass.js';
 import { createLake } from './lake.js';
-import { portrait, census, contrast } from './portrait.js';
+import { portrait, census, contrast, nowLine } from './portrait.js';
 
 THREE.ColorManagement.enabled = false;
 
@@ -112,6 +112,7 @@ const uniforms = {
   uGoal: { value: 70 },
   uFocus: { value: -1 }, // 만나고 있는 나
   uFocusAmt: { value: 0 },
+  uOffer: { value: 0 }, // 운을 나누는 동안 나머지 가지는 물러난다
   uThread: { value: threadTex },
 };
 
@@ -195,6 +196,7 @@ const threadMaterial = new THREE.ShaderMaterial({
     varying float vThread;
     uniform float uFocus;
     uniform float uFocusAmt;
+    uniform float uOffer;
     void main() {
       // 끝난 삶의 그 뒤는 없다.
       if (vBeyond > 0.0) {
@@ -219,7 +221,16 @@ const threadMaterial = new THREE.ShaderMaterial({
       col *= (diff + rim) * (0.30 + 0.70 * vThick) * seen;
       col *= 1.0 - 0.5 * choosing * (1.0 - step(0.01, abs(vNow - 0.5)));
       // 서원을 건 가지는 금빛이 돈다. 곧 끊어질 가지는 자라는 끝이 달아오른다.
-      col = mix(col, col * vec3(1.35, 1.05, 0.55) + vec3(0.10, 0.06, 0.0), 0.6 * vVow * step(vAge, uAge + 0.2));
+      // 역할: 1 = 끊어지려는 나(금빛), 2 = 운을 빌려줄 수 있는 나(푸른빛), 3 = 운을 내준 나(바랜 푸른빛), 4 = 붙잡힌 나(옅은 금빛)
+      float grown = step(vAge, uAge + 0.2);
+      float pulse = 0.75 + 0.25 * sin(uTime * 3.0 - vAge * 0.5);
+      if (vVow > 0.5 && vVow < 1.5) col = col * 1.3 + vec3(0.95, 0.55, 0.12) * pulse / max(seen, 0.3);
+      else if (vVow > 1.5 && vVow < 2.5) col = col * 0.9 + vec3(0.22, 0.48, 0.95) * pulse / max(seen, 0.3);
+      else {
+        if (vVow > 2.5 && vVow < 3.5) col = mix(col, col * vec3(0.55, 0.68, 0.95), grown);
+        else if (vVow > 3.5) col = mix(col, col * vec3(1.3, 1.05, 0.62) + vec3(0.08, 0.05, 0.0), grown);
+        col *= 1.0 - 0.72 * uOffer;
+      }
       // 잔잔한 금빛 = 아슬아슬하게 모자란 운, 거친 붉은빛 = 가망 없는 운
       float tip = step(0.01, vWarn) * exp(-pow((vAge - uAge) / 1.3, 2.0));
       col += tip * mix(vec3(1.0, 0.78, 0.30), vec3(1.0, 0.16, 0.06), vWarn) * (1.0 + 0.8 * vWarn * sin(uTime * (5.0 + 24.0 * vWarn) + vAng));
@@ -462,6 +473,12 @@ const G = {
   chosen: -1, // 끝에 골라 사는 나
   census: null,
   forkLabels: [],
+  offer: null, // { i, d, donors: [j, k] }
+  offered: new Set(),
+  lastOffer: 0,
+  saved: [], // { i, from, age }
+  lost: [], // 내준 운 때문에 일찍 떠난 나 { i, from, was, age }
+  owes: new Map(), // 운을 내준 나 → { for, was }
 };
 
 const rOf = (age) => R0 + (age - G.A0) * G.DR;
@@ -543,6 +560,7 @@ function setup() {
   G.goal = [70, 75, 80, 85, 90, 95]
     .filter((a) => a >= G.A0 + 8)
     .reduce((best, a) => (Math.abs(G.lives.filter((l) => l.death.age >= a).length - 60) < Math.abs(G.lives.filter((l) => l.death.age >= best).length - 60) ? a : best), Math.max(70, Math.min(95, G.A0 + 8)));
+  G.goal = 90; // 이 판의 목표: 아흔 너머로 데려간 나
   uniforms.uGoal.value = G.goal;
   G.base = G.lives.slice();
   G.alt = new Array(N).fill(null);
@@ -558,6 +576,13 @@ function setup() {
   $('vows').innerHTML = '';
   G.chosen = -1;
   G.focus = -1;
+  G.offer = null;
+  G.offered = new Set();
+  G.lastOffer = G.A0;
+  G.saved = [];
+  G.lost = [];
+  G.owes = new Map();
+  $('offer').classList.remove('show');
   G.census = null;
   uniforms.uFocus.value = -1;
   uniforms.uFocusAmt.value = 0;
@@ -891,7 +916,7 @@ function buildTree() {
     return new THREE.Vector3(Math.sin(a) * ringR(u), crownY(u), Math.cos(a) * ringR(u));
   };
   for (let age = Math.ceil((G.A0 + 1) / 10) * 10; age <= 100; age += 10) if (age !== G.goal) add(String(age), 'age', edge(age), 0);
-  if (G.goal <= 100) add(`${G.goal} · 내기`, 'goal', edge(G.goal), 0);
+  if (G.goal <= 100) add('아흔', 'goal', edge(G.goal), 0);
   for (const v of G.vows) {
     const pv = pointAt(v.i, v.target);
     add(`№${v.i + 1}의 서원`, 'vow', new THREE.Vector3(pv.x, pv.y + 0.22, pv.z + 0.12), v.at);
@@ -928,7 +953,7 @@ function formChanged() {
         threadData[T0(i)] = 1;
       }
     }
-    $('react').textContent = changed ? `이 정보로 명부 100줄 가운데 ${changed}줄이 다시 적혔다` : '이 정보는 명부의 어느 줄도 바꾸지 않았다';
+    $('react').textContent = changed ? `백 개의 삶 가운데 ${changed}개의 끝이 달라졌다` : '어느 삶의 끝도 달라지지 않았다';
     if (changed && sound.ready) sound.pluck(Math.floor(Math.random() * N), N, 0.3);
   }
   G.prevEnds = ends;
@@ -1028,29 +1053,20 @@ function startGrowing() {
 }
 
 function closeBook() {
-  const changed = [];
-  for (let i = 0; i < N; i++) if (G.base[i].death.age !== G.lives[i].death.age || G.base[i].death.cause !== G.lives[i].death.cause) changed.push(i);
-  const later = changed.filter((i) => G.lives[i].death.age > G.base[i].death.age).length;
-  const earlier = changed.filter((i) => G.lives[i].death.age < G.base[i].death.age).length;
-  $('bookKicker').textContent = '고쳐 쓴 명부';
-  const score = later - earlier;
-  const used = G.graces.filter((g) => g.length).length;
-  const held = G.graces.filter((g, i) => g.length && G.lives[i].death.age > G.base[i].death.age).length;
-  const kept = G.vows.filter((v) => v.state === 'kept').length;
-  const graceLine = `<br>붙잡은 가지 <b>${used}</b>, 그 가운데 더 산 가지 <b>${held}</b>. 지킨 서원 <b>${kept}</b>, 지키지 못한 서원 <b>${G.vows.length - kept}</b>.`;
-  const years = changed.reduce((sum, i) => sum + G.lives[i].death.age - G.base[i].death.age, 0);
-  $('bookTitle').textContent = score >= G.target ? '내기를 지켰다' : `${G.target - score}줄이 모자랐다`;
-  $('bookSay').innerHTML = `더 늦게 고쳐 쓴 줄 <b>${later}</b>, 더 일찍 끝나게 한 줄 <b>${earlier}</b> · 내기 ${G.target}줄.<br>네 손이 100개의 삶에 ${years >= 0 ? '더한' : '덜어 낸'} 햇수는 <b>${Math.abs(years)}년</b>이다. 나머지 ${N - changed.length}줄은 그대로다.${graceLine}`;
-  changed.sort((a, b) => G.base[a].death.age - G.base[b].death.age);
-  $('bookList').innerHTML = changed.length
-    ? changed.map((i) => `<li class="${G.lives[i].death.age < G.base[i].death.age ? 'late' : ''}"><i>№${i + 1}</i><s>${lineOf(G.base[i])}</s><br><em>${lineOf(G.lives[i])}</em></li>`).join('')
-    : '<li>한 줄도 달라지지 않았다. 통계가 쓴 그대로다.</li>';
-  $('bookAsk').innerHTML = G.answers.length
-    ? '<b>네가 고른 답</b><br>' +
-      G.answers
-        .map((a) => `${a.age}세 · ${escapeHtml(a.prompt)} → ${escapeHtml(a.options[a.counts[0] >= a.counts[1] ? 0 : 1])}${a.text ? `<br><em>“${escapeHtml(a.text)}”</em>` : ''}`)
-        .join('<br>')
-    : '';
+  const years = G.saved.reduce((sum, x) => sum + G.lives[x.i].death.age - x.was, 0) - G.lost.reduce((sum, x) => sum + x.was - x.age, 0);
+  const over = (lives) => lives.filter((l) => l.death.age >= 90).length;
+  $('bookKicker').textContent = '네가 나눈 운';
+  $('bookTitle').textContent = G.saved.length ? `${G.saved.length}명을 붙잡았다` : '아무도 붙잡지 않았다';
+  $('bookSay').innerHTML =
+    `붙잡은 나 <b>${G.saved.length}</b> · 운을 내주고 대신 떠난 나 <b>${G.lost.length}</b><br>` +
+    `네 손이 백 개의 삶에 ${years >= 0 ? '더한' : '덜어 낸'} 햇수 <b>${Math.abs(years)}년</b> · 아흔을 넘긴 나 <b>${over(G.lives)}</b> (통계대로라면 ${over(G.base)})`;
+  const rows = [
+    ...G.saved.map((x) => ({ age: x.age, html: `<i>${x.age}세</i>№${x.i + 1} · ${x.was}세 → <em>${G.lives[x.i].death.age}세</em> · №${x.from + 1}의 운` })),
+    ...G.lost.map((x) => ({ age: x.age, html: `<i>${x.age}세</i>№${x.i + 1} · <s>${x.was}세</s> → <em>${x.age}세</em> · 운을 내주고`, late: true })),
+  ].sort((p, q) => p.age - q.age);
+  $('bookList').innerHTML = rows.length ? rows.map((r) => `<li class="${r.late ? 'late' : ''}">${r.html}</li>`).join('') : '<li>통계가 쓴 그대로다.</li>';
+  $('bookList').style.gridTemplateColumns = '1fr';
+  $('bookAsk').textContent = '이제 백 명 가운데 한 나를 골라 그 삶을 산다.';
   $('bookWager').hidden = true;
   $('bookGo').textContent = '살 나를 고르러 간다';
   $('bookGo').disabled = false;
@@ -1062,8 +1078,7 @@ function closeBook() {
 $('begin').addEventListener('click', () => {
   sound.start().then(() => sound.bed('night', 0.42));
   $('form').classList.add('gone');
-  G.state = 'book';
-  openBook();
+  startGrowing();
 });
 
 $('bookAgain').addEventListener('click', () => {
@@ -1141,6 +1156,7 @@ function peril(i) {
  * 바람의 내용은 그 가지에 실제로 일어난 일에서 나온다. 한 판에 세 번까지다.
  */
 function seekVows(from, to) {
+  return; // 이 판에는 서원이 없다
   for (let a = Math.floor(from) + 1; a <= Math.floor(to); a++) {
     if (G.vows.length >= 3 || a - G.lastVow < 4) continue;
     for (let i = 0; i < N; i++) {
@@ -1244,17 +1260,13 @@ function live(i) {
   G.chosen = i;
   $('meetKicker').textContent = '포르투나가 고른 나';
   $('meetLive').hidden = true;
-  const followed = [];
-  G.questions.forEach((q) => {
-    const a = answerOf(G.lives[i], q);
-    if (a < 0) return;
-    const said = G.answers.find((x) => x.prompt === q.def.prompt);
-    followed.push(`<li><b>${q.askAge}</b>${escapeHtml(q.def.options[a].label)}${said && said.text ? `<em>“${escapeHtml(said.text)}”</em>` : ''}</li>`);
-  });
-  const held = G.graces[i].length ? '<p>네가 한 번 붙잡았던 가지다.</p>' : '';
+  const marks = [];
+  for (const x of G.saved) {
+    if (x.i === i) marks.push(`<li><b>${x.age}</b>네가 붙잡았다 · №${x.from + 1}의 운으로</li>`);
+    if (x.from === i) marks.push(`<li><b>${x.age}</b>№${x.i + 1}에게 운을 내주었다</li>`);
+  }
   $('meetCoda').innerHTML =
-    (followed.length ? `<p>이 나는 네 답을 따라 살았다.</p><ol>${followed.join('')}</ol>` : '<p>이 나는 네 질문을 한 번도 만나지 않았다.</p>') +
-    held +
+    (marks.length ? `<ol>${marks.join('')}</ol>` : '<p>네 손이 한 번도 닿지 않은 나다.</p>') +
     `<p class="last">나머지 아흔아홉은 여기 적히지 않는다.</p>`;
   $('meetCoda').hidden = false;
   $('meetAgain').hidden = false;
@@ -1266,6 +1278,120 @@ $('meetClose').addEventListener('click', () => (G.chosen >= 0 ? null : unmeet())
 $('meetLive').addEventListener('click', () => G.focus >= 0 && live(G.focus));
 $('meetAgain').addEventListener('click', () => $('bookAgain').click());
 window.addEventListener('keydown', (e) => e.key === 'Escape' && unmeet());
+
+// ---------- 운을 나눈다 ----------
+// 한 나가 곧 끊어지려 하면 나무가 멈춘다. 다른 나 둘 가운데 하나의 운을 빌려 붙잡거나, 놓아준다.
+// 운(난수)은 그대로다. 붙잡힌 나는 몇 해 동안 위험이 줄고, 운을 내준 나는 몇 해 동안 위험이 는다.
+
+const SAVE = { mult: 0.25, years: 6 };
+const LEND = { mult: 2.6, years: 8 };
+
+function withMod(i, mod) {
+  return runThread(G.world, G.defs, G.seed, i, profile, G.rules[i], [...G.graces[i], mod]);
+}
+
+/** 지금 끊어지려 하고, 붙잡으면 정말 이어지는 나 하나 */
+function findOffer() {
+  if (G.state !== 'grow' || G.age - G.lastOffer < 2.4) return null;
+  const order = [...Array(N).keys()].sort((a, b) => luck(G.seed, a, 'order') - luck(G.seed, b, 'order'));
+  for (const i of order) {
+    const d = deathOf(i);
+    const left = d + 0.5 - G.age;
+    if (left <= 0.05 || left > 1.1 || G.offered.has(i) || d >= 100) continue;
+    G.offered.add(i);
+    const from = Math.floor(G.age);
+    const saved = withMod(i, { stream: 'death', from, to: d + SAVE.years, mult: SAVE.mult });
+    if (saved.death.age <= d) continue;
+    const donors = pickDonors(i);
+    if (donors.length < 2) continue;
+    return { i, d, from, saved, donors };
+  }
+  return null;
+}
+
+/** 운을 빌려줄 수 있는 나 둘: 살림이 서로 다른 두 나를 고른다. */
+function pickDonors(i) {
+  const alive = [];
+  for (let j = 0; j < N; j++) if (j !== i && deathOf(j) > G.age + 3 && !G.owes.has(j)) alive.push(j);
+  alive.sort((a, b) => luck(G.seed, a, 'donor' + Math.floor(G.age)) - luck(G.seed, b, 'donor' + Math.floor(G.age)));
+  const first = alive[0];
+  if (first == null) return [];
+  const s0 = nowLine(G.lives[first], G.age, G.A0, profile).state;
+  const second = alive.find((j) => j !== first && nowLine(G.lives[j], G.age, G.A0, profile).state !== s0) ?? alive[1];
+  return second == null ? [first] : [first, second];
+}
+
+/** 앞으로 몇 해의 운이 얼마나 넉넉한가 (1~5). 실의 굵기와 같은 값이다. */
+function reserve(j) {
+  let m = 1;
+  for (let a = Math.ceil(G.age); a < Math.ceil(G.age) + LEND.years; a++) m = Math.min(m, luck(G.seed, j, a));
+  return Math.max(1, Math.min(5, Math.round(((Math.log10(Math.max(m, 1e-4)) + 2.5) / 2.5) * 5)));
+}
+
+function face(j) {
+  const n = nowLine(G.lives[j], G.age, G.A0, profile);
+  return { line: n.recent || n.state, sub: n.recent ? n.state : '' };
+}
+
+function openOffer(o) {
+  G.offer = o;
+  G.lastOffer = G.age;
+  const f = face(o.i);
+  $('offerAge').textContent = `${Math.floor(G.age)}세 · 한 나가 끊어지려 한다`;
+  $('offerNo').textContent = `№${o.i + 1}`;
+  $('offerRecent').textContent = f.line;
+  $('offerState').textContent = f.sub;
+  $('donors').innerHTML = o.donors
+    .map((j) => {
+      const g = face(j);
+      const r = reserve(j);
+      return `<button type="button" data-j="${j}"><b>№${j + 1}</b><span>${escapeHtml(g.line)}</span><i>운 ${'●'.repeat(r)}${'○'.repeat(5 - r)}</i></button>`;
+    })
+    .join('');
+  $('donors').querySelectorAll('button').forEach((b) => (b.onclick = () => resolveOffer(Number(b.dataset.j))));
+  $('offer').classList.add('show');
+  pluckThread(o.i, 0.6);
+  sound.play('gayageum_a2', { gain: 0.45, rate: 1.12, duration: 4 });
+}
+
+function resolveOffer(j) {
+  const o = G.offer;
+  if (!o) return;
+  G.offer = null;
+  $('offer').classList.remove('show');
+  if (j == null) {
+    sound.play('harp_c4', { gain: 0.3, rate: 0.67, duration: 3 });
+  } else {
+    const was = deathOf(j);
+    G.graces[o.i].push({ stream: 'death', from: o.from, to: o.d + SAVE.years, mult: SAVE.mult });
+    G.lives[o.i] = o.saved;
+    const from = Math.floor(G.age) + 1;
+    G.graces[j].push({ stream: 'death', from, to: from + LEND.years, mult: LEND.mult });
+    G.lives[j] = runThread(G.world, G.defs, G.seed, j, profile, G.rules[j], G.graces[j]);
+    G.owes.set(j, { for: o.i, was });
+    G.saved.push({ i: o.i, from: j, age: Math.floor(G.age), was: o.d });
+    G.census = null;
+    G.dirty = true;
+    regrow();
+    threadData[T0(o.i)] = 1;
+    threadData[T0(j)] = 1;
+    sound.play('harp_c5', { gain: 0.5, rate: 0.84, duration: 3 });
+    sound.pluck(j, N, 0.3);
+    toast(`№${o.i + 1} — 이어졌다. 대신 №${j + 1}의 운이 옅어졌다.`, true);
+  }
+  G.speed = 0;
+}
+
+$('letGo').addEventListener('click', () => resolveOffer(null));
+
+function toast(text, gold) {
+  const el = $('toast');
+  el.textContent = text;
+  el.classList.toggle('gold', !!gold);
+  el.classList.add('show');
+  clearTimeout(el.timer);
+  el.timer = setTimeout(() => el.classList.remove('show'), 2600);
+}
 
 // ---------- 진행 ----------
 
@@ -1300,6 +1426,11 @@ function passed(from, to) {
     if (d > from && d <= to) {
       threadData[T0(i)] = 0.7;
       inscribe(i);
+      const debt = G.owes.get(i);
+      if (debt && G.lives[i].death.age < debt.was) {
+        G.lost.push({ i, from: debt.for, was: debt.was, age: G.lives[i].death.age });
+        toast(`№${i + 1} — 떠났다. №${debt.for + 1}에게 내준 운이 모자랐다.`, false);
+      }
       const pd = pointAt(i, d);
       lake.fall(i, pd.x, pd.y, pd.z, G.lives[i].death.age >= G.goal);
       if (n++ < 3) {
@@ -1480,18 +1611,16 @@ function frame(now) {
       break;
     case 'grow': {
       // 나무는 저절로 자란다. 누르고 있으면 빨라지고, 붙잡을 만한 가지가 달아오르면 느려진다.
-      let want = G.holding ? 6.5 : 2.4;
-      if (G.focus >= 0) want = 0; // 한 나를 만나는 동안 나무는 기다린다
-      // 붙잡을 만한 가지가 처음 달아오를 때만 잠깐 느려진다.
-      if (!G.holding && G.graceLeft > 0) {
-        for (let i = 0; i < N; i++) {
-          const w = threadData[T1(i) + 2];
-          if (w > 0.01 && w < 0.45 && !G.warnSeen.has(i)) {
-            G.warnSeen.add(i);
-            if (now > G.slowUntil + 5000) G.slowUntil = now + 1400; // 한 번 느려진 뒤 5초는 쉬어 간다
-          }
+      // 나무는 저절로 자란다. 누르고 있으면 빨라진다. 한 나가 끊어지려 하면 멈춰 선다.
+      let want = G.holding ? 5 : 1.7;
+      if (G.focus >= 0 || G.offer) want = 0;
+      if (!G.offer && G.focus < 0) {
+        const o = findOffer();
+        if (o) {
+          openOffer(o);
+          want = 0;
+          G.speed = 0;
         }
-        if (now < G.slowUntil && G.focus < 0) want = 0.5;
       }
       G.speed += (want - G.speed) * Math.min(1, dt * 3);
       G.age += dt * G.speed;
@@ -1526,15 +1655,19 @@ function frame(now) {
     const target = asking && G.meets[i] ? (G.ans[i] === 0 ? 1 : -0.4) : 0;
     threadData[k + 1] += (target - threadData[k + 1]) * Math.min(1, dt * (asking ? 9 : 2.2));
     const left = deathOf(i) + 0.5 - G.age;
-    threadData[T1(i) + 2] = G.state === 'grow' && left > 0 && left < 3 && !G.graces[i].length ? peril(i) : 0;
-    threadData[T1(i) + 3] = 0;
+    threadData[T1(i) + 2] = G.offer && G.offer.i === i && left > 0 ? 0.12 : 0;
+    threadData[T1(i) + 3] = G.owes.has(i) ? 3 : G.saved.some((x) => x.i === i) ? 4 : 0;
   }
-  for (const v of G.vows) if (v.state !== 'broken') threadData[T1(v.i) + 3] = 1;
+  if (G.offer) {
+    threadData[T1(G.offer.i) + 3] = 1;
+    for (const j of G.offer.donors) threadData[T1(j) + 3] = 2;
+  }
   threadTex.needsUpdate = true;
   updateVows();
 
   uniforms.uEmber.value += ((asking && G.answered ? 1 : 0) - uniforms.uEmber.value) * Math.min(1, dt * (asking ? 3 : 1.2));
-  const foresee = G.state === 'form' ? 1 : asking ? 1 : 0;
+  uniforms.uOffer.value += ((G.offer ? 1 : 0) - uniforms.uOffer.value) * Math.min(1, dt * 3);
+  const foresee = G.state === 'form' ? 1 : asking || G.offer ? 1 : 0; // 운을 나눌 때는 그 가지들이 갈 길이 비친다
   uniforms.uForesee.value += (foresee - uniforms.uForesee.value) * Math.min(1, dt * 2.5);
   if (G.embers && uniforms.uEmber.value > 0.01) {
     const pos = G.embers.geometry.attributes.position;
@@ -1576,7 +1709,8 @@ function frame(now) {
   const tan = Math.tan((camera.fov * Math.PI) / 360);
   const top = TRUNK + CROWN * 1.22 + 0.5;
   const bottom = -1.4; // 물에 비친 나무가 조금 보이게
-  const cy = (top + bottom) / 2;
+  G.offerAmt = (G.offerAmt || 0) + ((G.offer ? 1 : 0) - (G.offerAmt || 0)) * Math.min(1, dt * 2.5);
+  const cy = (top + bottom) / 2 - (camera.aspect < 1 ? 2.6 : 1.7) * G.offerAmt;
   const halfH = (top - bottom) / 2;
   const halfW = SPREAD + 1.4;
   const wide = camera.aspect > 1.15;
@@ -1632,16 +1766,17 @@ function frame(now) {
   }
 
   const el = $('alive');
-  el.classList.toggle('show', playing && !bookOpen && G.focus < 0);
+  el.classList.toggle('show', playing && !bookOpen && G.focus < 0 && !G.offer);
   if (playing) el.textContent = `${Math.min(Math.floor(G.age), 100)}세 · 살아 있는 나 ${aliveCount()}`;
   if (playing) {
-    const w = rewritten();
-    $('count').innerHTML = `늦춘 줄<b>${w.later}</b>${w.earlier ? `앞당긴 줄 ${w.earlier} · ` : ''}내기 ${G.target}`;
+    const over = G.lives.filter((l) => l.death.age >= G.goal).length;
+    const was = G.base.filter((l) => l.death.age >= G.goal).length;
+    $('count').innerHTML = `아흔 너머<b>${over}</b><span class="was">통계 ${was}</span><br><small>붙잡은 나 ${G.saved.length}${G.lost.length ? ` · 대신 떠난 나 ${G.lost.length}` : ''}</small>`;
   }
   if (G.focus >= 0) hint(G.chosen >= 0 ? '' : G.state === 'end' ? '다른 가지를 누르면 다른 나 · Esc 로 물러난다' : '빈 곳을 누르거나 Esc 로 돌아간다');
   else if (G.state === 'end') hint('가지 하나를 누르면 그 나를 만난다 · 끝에 한 나를 골라 산다');
-  else if (G.state === 'grow' && !G.everMet && G.age - G.A0 > 4 && aliveCount() < N) hint('끝난 가지나 명부의 줄을 누르면 그 나를 만난다');
-  else if (G.state === 'grow' && G.graceLeft > 0 && !G.holding && threadData.some((x, n) => n >= N * 4 && n < N * 8 && n % 4 === 2 && x > 0.01)) hint('끝이 달아오른 가지를 누르면 붙잡는다 · 잔잔히 떠는 가지일수록 버틴다 · 세 번뿐이다');
+  else if (G.state === 'grow' && !G.everMet && G.saved.length + G.offered.size > 1 && G.age - G.A0 > 6) hint('가지를 누르면 그 나를 만난다');
+  else if (G.offer) hint('');
   else if (asking && G.answered) hint('불씨는 그 삶이 끝날 자리다 · 눌러서 계속');
   else if (G.state === 'grow' && G.age - G.A0 < 4) hint('나무가 자란다 · 누르고 있으면 빨라진다');
   else hint('');
@@ -1729,14 +1864,11 @@ function release(e) {
   // 짧게 누르면 붙잡는다. 달아오른 가지가 가까이 있으면 그 가지를 먼저 잡는다.
   // 짧게 누르면: 만나는 중이면 돌아오고, 끝난 가지면 그 나를 만나고, 살아 있는 가지면 붙잡는다.
   if (G.state === 'grow' && drag.moved < 8 && performance.now() - drag.t0 < 300) {
-    const warm = G.graceLeft > 0 ? threadAt(e, (j) => aliveAt(j, G.age) && threadData[T1(j) + 2] > 0.01) : -1;
-    const near = threadAt(e);
+    const near = G.offer ? -1 : threadAt(e);
     if (G.focus >= 0) {
-      if (near >= 0 && near !== G.focus && !aliveAt(near, G.age)) meet(near);
+      if (near >= 0 && near !== G.focus) meet(near);
       else unmeet();
-    } else if (warm >= 0) grant(warm);
-    else if (near >= 0 && !aliveAt(near, G.age)) meet(near);
-    else if (near >= 0 && G.graceLeft > 0) grant(near);
+    } else if (near >= 0) meet(near);
   }
   if (G.state === 'ask') regrow();
   if (G.state === 'end' && drag.moved < 8 && G.chosen < 0) {
