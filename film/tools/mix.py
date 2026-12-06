@@ -58,7 +58,7 @@ add("crystal_bb.mp3", dive + 3, -29, ss=1, dur=surf - dive - 3, fin=3, fout=3)
 add("revcym.mp3", surf - 2.0, -12, dur=6, fout=3.5)
 add("splash_lake.mp3", surf - 0.35, -8, ss=13.1, dur=1.6, fout=0.6)
 # 끝: 높이 오르며 큰 종이 한 번
-add("tib_center.mp3", 54.5, -12, dur=9.5, fout=5)
+add("tib_center.mp3", 55.0, -12, dur=9.5, fout=5)
 add("crystal_g.mp3", 52, -24, ss=1.5, dur=11, fin=3, fout=5)
 n = len(inputs)
 fc = ";".join(chains) + ";" + "".join(f"[a{i}]" for i in range(n)) + f"amix=inputs={n}:normalize=0:dropout_transition=0,atrim=duration={D},afade=t=in:d=1.5,afade=t=out:st={D-2.6}:d=2.6,alimiter=limit=0.89:level=false,aresample=48000[out]"

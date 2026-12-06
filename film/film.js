@@ -869,9 +869,10 @@ const KEYS = [
   [44.5, [-5.8, -1.0, 4.4], [0, -0.2, 0], 42],
   [46.4, [-6.4, -0.25, 4.8], [0, 0.6, 0], 40],
   [48.5, [-7.0, 0.8, 6.0], [0.5, 1.6, 0], 40],
-  [53.0, [-6.5, 5.5, 11.0], [2.5, 0.5, 0], 44],
-  [58.5, [0.5, 17.0, 9.0], [4.0, 0.0, 0], 48],
-  [64.0, [3.0, 27.0, 1.5], [4.0, 0.0, 0], 52],
+  [52.5, [-3.0, 0.6, 15.5], [0, 0.3, 0], 32],
+  [55.5, [0.0, 0.3, 15.8], [0, 0.0, 0], 30],
+  [60.5, [0.0, 0.28, 11.2], [0, 0.0, 0], 30],
+  [64.0, [0.0, 0.27, 11.0], [0, 0.0, 0], 30],
 ];
 function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
@@ -902,7 +903,9 @@ function cameraAt(t) {
   const c = camRaw(t);
   // 저편에 들어가면 시선 축을 따라 반 바퀴: 저편 물레가 똑바로 선다
   const [d, s] = camCross;
-  const roll = Math.PI * (ease(clamp01((t - d + 0.3) / 3.0)) - ease(clamp01((t - s + 1.4) / 2.8)));
+  let roll = Math.PI * (ease(clamp01((t - d + 0.3) / 3.0)) - ease(clamp01((t - s + 1.4) / 2.8)));
+  // 끝: 물레와 그 거울이 이룬 8 이 옆으로 누워 ∞ 가 된다
+  roll += (Math.PI / 2) * ease(clamp01((t - 55.0) / 5.8));
   return { ...c, roll };
 }
 ripples.sort((a, b) => a.t - b.t);
@@ -996,7 +999,7 @@ function renderAt(t) {
   camera.layers.enable(mine);
   shared.uSide.value = mine === ABOVE ? 1 : -1;
   const fadeIn = Math.min(1, t / 2.5);
-  const fadeOut = 1 - clamp01((t - 61.6) / 2.4);
+  const fadeOut = 1 - clamp01((t - 62.0) / 2.0);
   grade.uniforms.uFade.value = ease(fadeIn) * ease(fadeOut);
   grade.uniforms.uTime.value = t;
   let flash = 0;
